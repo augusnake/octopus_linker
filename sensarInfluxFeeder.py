@@ -20,27 +20,8 @@ import GLOBAL
 
 
 
-def missingRowsTable(iTable, influxDB: InfluxDB.InfluxDB):
-  if influxDB.tableExists(iTable.name) == False:
-    inf = HandlerSQL.Table([], [], [])
-  else:
-    inf = influxDB.read(iTable.name, "select * from %s" % iTable.name)
-  
-  aIdSet = [x for x in iTable.getColumn('id') if x not in inf.getColumn('id')]
-  return iTable.keepRows('id', aIdSet)
 
-def writeMissingRowsTable(iTable, influxDB: InfluxDB.InfluxDB):
-  influxDB.writeFlatTable(missingRowsTable(iTable, influxDB))
-
-
-def updateTableInfluxDB(iTable, iTableExpandList):
-  aTable = iTable
-  for tabExIdx in range(len(iTableExpandList)):
-    aTable = aTable.expandTable(iTable.name, iTableExpandList[tabExIdx]['table'], iTableExpandList[tabExIdx]['id'], iTableExpandList[tabExIdx]['prefix'])
-  return aTable
-
-
-def printInfo(iAllTable, iIterationCount):
+def printInfo(iAllTable, iIterationCount, iProcessTime):
   if (iIterationCount % 30) == 0:
     print("%6.6s |" % "count", end="")
     for tableName in iAllTable.keys():
@@ -49,7 +30,7 @@ def printInfo(iAllTable, iIterationCount):
   print("%6.6s |" % str(iIterationCount), end="")
   for tableName in iAllTable.keys():
     print("%12.12s |" % len(iAllTable[tableName]), end="")
-  #print()
+  print('%10.4f' % iProcessTime)
 
 
 def applyCalibration(iTable, iReferenceColumn, iCalibrationColumn):
@@ -58,150 +39,121 @@ def applyCalibration(iTable, iReferenceColumn, iCalibrationColumn):
     data.append(calibration.calib(aRow[iReferenceColumn], aRow[iCalibrationColumn]))
   iTable.addColumn("gauge", HandlerSQL.eColumnType.FLOAT, data)
 
-
-def getNewRowsFromTable(iPostgresDB:PostgreDB.PostgreDB, iPostgreTable:str, iInfluxDB: InfluxDB.InfluxDB, iInfluxDBTable:str, iInfluxId:str='id'):
-  aId = iInfluxDB.getLastId(iInfluxDBTable, iInfluxId)
-  aTable = iPostgresDB.fetchAllWhere(iPostgreTable, "%s > %s" % ('id', aId))
-  aTable.name = iInfluxDBTable
+def getNewRows(iDB: PostgreDB.PostgreDB, iTableNameDB:str, iIdDB:str, iWH: PostgreDB.PostgreDB, iTableNameWH:str, iIdWH:str='id') -> HandlerSQL.Table:
+  aTable = iDB.fetchHigher(iTableNameDB, iIdDB, iWH.fetchMax(iTableNameWH, iIdWH, 0))
+  aTable.name = iTableNameWH
   return aTable
 
+def getNewRowsFromTableName(iDB: PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iTableName:str) -> HandlerSQL.Table:
+  return getNewRows(iDB, iTableName, 'id', iWH, iTableName, 'id')
 
-def getAllRows(iPostgreDB: PostgreDB.PostgreDB, iPostgresTable:str):
-  return iPostgreDB.fetchAll(iPostgresTable, "select * from %s" % iPostgresTable)
+def getNewRowsFromTable(iTable: HandlerSQL.Table, iWH: PostgreDB.PostgreDB) -> HandlerSQL.Table:
+  return iTable.whereIdhigherThan(iWH.fetchMax(iTable.name, 'id', 0))
 
-def updateWheelAutomaton(iPostgreDB: PostgreDB.PostgreDB, iInfluxDB: InfluxDB.InfluxDB, iAllPostgreTable):
-  aWheelAutomaton = getNewRowsFromTable(iPostgreDB, 'input_wheel', iInfluxDB, "wheel_automaton", 'input_wheel__id')
-  if len(aWheelAutomaton) == 0:
+
+def process(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iTableStr:str, iAllTable:dict):
+  aTable = iDB.fetchAll(iTableStr)
+  aTable.expandAll(iAllTable)
+  iAllTable[iTableStr] = aTable
+  iWH.insertTable(getNewRowsFromTable(iAllTable[iTableStr], iWH))
+
+def processPartial(iDB: PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iTableStr:str, iAllTable:dict):
+  aTable = getNewRowsFromTableName(iDB, iWH, iTableStr)
+  aTable.expandAll(iAllTable)
+  iAllTable[iTableStr] = aTable
+  iWH.insertTable(iAllTable[iTableStr])
+
+
+
+
+def updateCutterAutomaton(iDB: PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iAllPostgreTable):
+  aInputCutter = getNewRows(iDB, 'input_cutter', 'id', iWH, "cutter_automaton", 'ic__id')
+  if len(aInputCutter) == 0:
     return
-  aDateTime = aWheelAutomaton.findLowest('timestamp')
+  aDateTime = aInputCutter.findLowest('timestamp')
   aDateTime -= relativedelta(minutes=5)
-  aTableAutomaton = iPostgreDB.fetchAll('input_automaton', "SELECT * FROM input_automaton WHERE timestamp > '%s' ORDER BY timestamp DESC" % (aDateTime.isoformat()))
-  if len(aTableAutomaton) == 0 or aTableAutomaton.findHighest('timestamp') < aWheelAutomaton.findHighest('timestamp'):
+  aInputAutomaton = iDB.fetchAll('input_automaton', "WHERE timestamp > '%s' ORDER BY timestamp DESC" % (aDateTime.isoformat()))
+  if len(aInputAutomaton) == 0 or aInputAutomaton.findHighest('timestamp') < aInputCutter.findHighest('timestamp'):
     return
-  #print("Wheel_automaton :", len(aWheelAutomaton))
-  aWheelAutomaton = processExtendedTable(aWheelAutomaton, iAllPostgreTable) 
-  applyCalibration(aWheelAutomaton, 'min_d', 'placed_wheel__calibration')
-  aWheelAutomaton.prefixColumns('input_wheel__', True)
+  #print("Cutter_automaton :", len(aCutterAutomaton))
+  aInputCutter.expandAll(iAllPostgreTable) 
+  applyCalibration(aInputCutter, 'min_d', 'pc__calibration')
+  aInputCutter.prefixColumns('ic__', False)
   aNewColumnValue = []
   aNewColumnValueFind= []
-  for aRow in aWheelAutomaton:
-    aRefRow = aTableAutomaton.getRowByTime('timestamp', aRow['input_wheel__timestamp'])
+  for aRow in aInputCutter:
+    aRefRow = aInputAutomaton.getRowByTime('timestamp', aRow['ic__timestamp'])
     if aRefRow == None:
-      GLOBAL.log(Log.level.ERROR, "Unable to link input_wheel and input_automaton")
+      GLOBAL.log(Log.level.ERROR, "Unable to link input_cutter and input_automaton")
       break
     aNewColumnValue.append(aRefRow['row']['id'])
     aNewColumnValueFind.append(aRefRow['diff'])
+
   if None not in aNewColumnValue:
-    aWheelAutomaton.addColumn('id_automaton', HandlerSQL.eColumnType.INT, aNewColumnValue)
-    aWheelAutomaton.addColumn('sec_diff_wheel_automaton', HandlerSQL.eColumnType.FLOAT, aNewColumnValueFind)
+    aInputCutter.addColumn('id_automaton', HandlerSQL.eColumnType.INT, aNewColumnValue)
+    aInputCutter.addColumn('ca__sec_diff', HandlerSQL.eColumnType.FLOAT, aNewColumnValueFind)
 
-    aExtendedInputWheelAutomaton = updateTableInfluxDB(aWheelAutomaton, 
-                                              [{'table':aTableAutomaton, 'id':'id_automaton', 'prefix':'input_automaton'}])
-    iInfluxDB.writeFlatTable(aExtendedInputWheelAutomaton)
-
-def process(iPostgreDB: PostgreDB.PostgreDB, iInfluxDB: InfluxDB.InfluxDB, iTableStr:str, iAllTable:dict):
-  aTable = iPostgreDB.fetchAll(iTableStr, "select * from %s" % iTableStr)
-  iAllTable[iTableStr] = processExtendedTable(aTable, iAllTable)
-  writeMissingRowsTable(iAllTable[iTableStr], iInfluxDB)
-
-def processPartial(iPostgreDB: PostgreDB.PostgreDB, iInfluxDB: InfluxDB.InfluxDB, iTableStr:str, iAllTable:dict):
-  aTable = getNewRowsFromTable(iPostgreDB, iTableStr, iInfluxDB, iTableStr)
-  iAllTable[iTableStr] = processExtendedTable(aTable, iAllTable)
-  iInfluxDB.writeFlatTable(iAllTable[iTableStr])
+    aInputCutter.expand(aInputAutomaton, 'id_automaton', 'ia__')
+    iWH.insertTable(aInputCutter)
 
 
-def processExtendedTable(iTable:HandlerSQL.Table, iAllTable:dict):
-  aExtendInfo = []
-  for iColName in iTable.getColumnsName():
-    aMatch = re.search('id_[a-z]+', iColName)
-    if aMatch:
-      aExtTableName = iColName[3:]
-      aExtendInfo.append({'table':iAllTable[aExtTableName], 'id':iColName, 'prefix':aExtTableName})
-  return updateTableInfluxDB(iTable, aExtendInfo)
-
-
-def updateInfluxFromSQL(iPostgreDB:PostgreDB.PostgreDB, iInfluxDB: InfluxDB.InfluxDB, iIterationCount):
+def updateDB(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iIterationCount):
   aAllPostgreTable = {}
-  process(iPostgreDB, iInfluxDB, "pcb"    , aAllPostgreTable)
-  process(iPostgreDB, iInfluxDB, "wheel"  , aAllPostgreTable)
-  process(iPostgreDB, iInfluxDB, "casing" , aAllPostgreTable)
-  process(iPostgreDB, iInfluxDB, "ripper" , aAllPostgreTable)
-  process(iPostgreDB, iInfluxDB, "stirrup", aAllPostgreTable)
+  process(iDB, iWH, "pcb"    , aAllPostgreTable)
+  process(iDB, iWH, "cutter" , aAllPostgreTable)
+  process(iDB, iWH, "casing" , aAllPostgreTable)
+  process(iDB, iWH, "ripper" , aAllPostgreTable)
+  process(iDB, iWH, "stirrup", aAllPostgreTable)
+  
+  process(iDB, iWH, "placed_ripper", aAllPostgreTable)
+  process(iDB, iWH, "placed_cutter" , aAllPostgreTable)
 
-  process(iPostgreDB, iInfluxDB, "placed_ripper", aAllPostgreTable)
-  process(iPostgreDB, iInfluxDB, "placed_wheel" , aAllPostgreTable)
-
-  processPartial(iPostgreDB, iInfluxDB, "input_automaton"    , aAllPostgreTable)
-  processPartial(iPostgreDB, iInfluxDB, "input_maintenance"  , aAllPostgreTable)
-  processPartial(iPostgreDB, iInfluxDB, "input_radio_mesure" , aAllPostgreTable)
-  processPartial(iPostgreDB, iInfluxDB, "input_ripper"       , aAllPostgreTable)
-
-
-  aInputWheelTable = getNewRowsFromTable(iPostgreDB, "input_wheel", iInfluxDB, "input_wheel")
-  aAllPostgreTable['input_wheel'] = processExtendedTable(aInputWheelTable, aAllPostgreTable)
-  applyCalibration(aAllPostgreTable['input_wheel'], 'min_d', 'placed_wheel__calibration')
-  #print(aAllPostgreTable['input_wheel'])
-  iInfluxDB.writeFlatTable(aAllPostgreTable['input_wheel'])
-
-  updateWheelAutomaton(iPostgreDB, iInfluxDB, aAllPostgreTable)
-
-  printInfo(aAllPostgreTable, iIterationCount)
+  processPartial(iDB, iWH, "input_automaton"    , aAllPostgreTable)
+  processPartial(iDB, iWH, "input_maintenance"  , aAllPostgreTable)
+  processPartial(iDB, iWH, "input_radio_mesure" , aAllPostgreTable)
+  processPartial(iDB, iWH, "input_ripper"       , aAllPostgreTable)
 
 
-def insertSqlFromInflux(iPostgreDB, iInfluxDB: InfluxDB.InfluxDB):
-  if iInfluxDB.tableExists('input_sql') == False:
-    return
-  aInputInfluxTable  = iInfluxDB.read('input_sql', "select * from input_sql")
-  aInputPostgreTable = iPostgreDB.fetchAll('input_user', "select * from input_user")
-  aInputInfluxTable = aInputInfluxTable.removeRows('key', [str(id) for id in aInputPostgreTable.getColumn('id_influx')])
-  for aRow in aInputInfluxTable:
-    aKeyArray = []
-    aValArray = []
-    for aKeyValue in aRow.get('values').split(','):
-      aKey, aVal = aKeyValue.split('=')
-      aKeyArray.append(aKey)
-      aValArray.append(aVal)
-    aQueryRes = iPostgreDB.insert(aRow.get('table'), aKeyArray, aValArray)
-    iPostgreDB.insert('input_user', ['id_influx', 'table_name', 'table_values', 'issue'], [aRow.get('key'), "'"+aRow.get('table')+"'", "$$"+aRow.get('values')+"$$", "$$"+aQueryRes['errorString']+"$$"])
+  aInputCutterTable = getNewRowsFromTableName(iDB, iWH, "input_cutter")
+  aInputCutterTable.expandAll(aAllPostgreTable)
+  aAllPostgreTable['input_cutter'] = aInputCutterTable
+  applyCalibration(aAllPostgreTable['input_cutter'], 'min_d', 'pc__calibration')
+  #print(aAllPostgreTable['input_cutter'])
+  iWH.insertTable(aAllPostgreTable['input_cutter'])
 
+  updateCutterAutomaton(iDB, iWH, aAllPostgreTable)
+  
 
-
-
-initInflux = True
-initPostgre = True
-def initDB() -> tuple[PostgreDB.PostgreDB, InfluxDB.InfluxDB]:
-  token = GLOBAL.config['influx']['token']
-  org   = GLOBAL.config['influx']['org']
-  url   = GLOBAL.config['influx']['url']
-  aInfluxDB = InfluxDB.InfluxDB(url, org, token)
-  aPostgreDB = PostgreDB.PostgreDB()
-
-  return aPostgreDB, aInfluxDB
-
-
-def closeDB(iPostgreDB, iInfluxDB: InfluxDB.InfluxDB):
-  if initPostgre:
-    iPostgreDB.close()
-  if initInflux:
-    iInfluxDB.close()
+def writeStats(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iProcessTime):
+  def f(iVal): # Align dots in float when select
+    aRes = "%.3f" % iVal
+    if aRes[-1] == '0':
+      aRes = aRes[:-1] + '1'
+    return aRes
+  
+  iWH.insert('stat', 
+                 ['db_read', 'db_write', 'db_process_time_ms', 
+                  'wh_read', 'wh_write', 'wh_process_time_ms', 
+                  'process_time_ms'],
+                  [str(iDB.readCount), str(iDB.writeCount), f(iDB.processTime*1000), 
+                   str(iWH.readCount), str(iWH.writeCount), f(iWH.processTime*1000), 
+                   f(iProcessTime*1000)])
 
 
 def loop(iIterationCount):
   
+  aDB = PostgreDB.PostgreDB('postgres_db')
+  aWH = PostgreDB.PostgreDB('postgres_wh')
+
   aChronoBegin = time.time()
+  updateDB(aDB, aWH, iIterationCount)
+  aChronoDiff = time.time() - aChronoBegin
 
-  aPostgreDB, aInfluxDB = initDB()
+  print("Chrono diff:", aChronoDiff)
+  writeStats(aDB, aWH, aChronoDiff)
 
-  insertSqlFromInflux(aPostgreDB, aInfluxDB)
-  updateInfluxFromSQL(aPostgreDB, aInfluxDB, iIterationCount)
-
-  aChronoEnd = time.time()
-  aChronoDiff = aChronoEnd - aChronoBegin
-  print("%10.4f"% aChronoDiff)
-  aInfluxDB.write("stat process_time_ms=%si,influx_read=%si,influx_write=%si,influx_process_time_ms=%si,postgre_read=%si,postgre_write=%si,postgre_process_time_ms=%si"
-                  % (int((aChronoDiff)*1000), aInfluxDB.readCount, aInfluxDB.writeCount, int(aInfluxDB.processTime*1000), aPostgreDB.readCount, aPostgreDB.writeCount, int(aPostgreDB.processTime*1000)))
-  aInfluxDB.writeBuffer()
-  closeDB(aPostgreDB, aInfluxDB)
+  aDB.close()
+  aWH.close()
 
 
 if __name__ == '__main__':
@@ -234,6 +186,7 @@ if __name__ == '__main__':
         raise SystemExit(1)
     GLOBAL.log(Log.level.INFO, "Unit test passed successfully")
 
+  
 
   aTimestamp = datetime.datetime.now()
   aIterationCount:int = 0
@@ -248,4 +201,5 @@ if __name__ == '__main__':
       sleep(aSleepTime.seconds + aSleepTime.microseconds/1000000)
 
     if not GLOBAL.initConfig(sys.argv[1]):
+      GLOBAL.log(Log.level.INFO, "Failed to re-initialize GLOBAL : config")
       break

@@ -38,7 +38,6 @@ class TestHandlerSQL(unittest.TestCase):
             [3, "gamma", 30],
             [4, "delta", 40],
         ])
-        print(self.table)
         self.assertEqual(len(self.table), 4)
         self.assertEqual(self.table.get(0, "name"), "alpha")
         self.assertEqual(self.table.get(2, "name"), "gamma")
@@ -60,8 +59,44 @@ class TestHandlerSQL(unittest.TestCase):
             self.table.removeColumn("missing")
 
     def test_subtable_filters_by_id(self):
-        sub = self.table.keepRows('id', {2})
+        sub = self.table.keepRows('id', [2])
 
         self.assertEqual(len(sub), 1)
         self.assertEqual(sub.get(0, "id"), 2)
         self.assertEqual(sub.getColumnsName(), ["id", "name", "value"])
+
+
+    def test_shortname(self):
+        self.assertEqual(self.table.shortName('pcb'), 'pcb')
+        self.assertEqual(self.table.shortName('pcb_'), 'p')
+        self.assertEqual(self.table.shortName('_pcb'), 'p')
+        self.assertEqual(self.table.shortName('_pcb_'), 'p')
+        self.assertEqual(self.table.shortName('pcb_e'), 'pe')
+        self.assertEqual(self.table.shortName('a_pcb_e'), 'ape')
+        self.assertEqual(self.table.shortName('are_pcb_ezz'), 'ape')
+        self.assertEqual(self.table.shortName('aee_peecb_ezaze'), 'ape')
+        self.assertEqual(self.table.shortName('paee_eecb_dezaze'), 'ped')
+
+    def test_expand(self):
+        aTable = Table("test_table_1",
+                    ColumnInfo(["id_test_table", "name", "value"], [eColumnType.INT, eColumnType.STRING, eColumnType.INT]),
+                    [
+                        [1, "alpha", 10],
+                        [2, "beta", 20],
+                    ],
+                )
+        aTable.expand(self.table, 'id_test_table', 'pf_')
+        self.assertEqual(aTable.columnsInfo.getColumnsName(), ['name', 'value', 'pf_id', 'pf_name', 'pf_value'])
+        self.assertEqual(aTable.rows[0], ["alpha", 10, 1, "alpha", 10])
+
+    def test_expandAll(self):
+        aTable = Table("test_table_1",
+                    ColumnInfo(["id_test_table0", "id_test_able1", "name", "value"], [eColumnType.INT, eColumnType.STRING, eColumnType.INT]),
+                    [
+                        [1, 1, "alpha", 10],
+                        [2, 2, "beta", 20],
+                    ],
+                )
+        aTable.expandAll({'test_table0' : self.table, 'test_able1' : self.table})
+        self.assertEqual(aTable.columnsInfo.getColumnsName(), ['name', 'value', 'tt__id', 'tt__name', 'tt__value', 'ta__id', 'ta__name', 'ta__value'])
+        self.assertEqual(aTable.rows[0], ["alpha", 10, 1, "alpha", 10, 1, "alpha", 10])

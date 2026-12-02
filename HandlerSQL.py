@@ -1,6 +1,7 @@
 
 
 import os
+import re
 
 from enum import Enum
 
@@ -28,6 +29,9 @@ class ColumnInfo:
     self.name    : list[str]         = iColumnName
     self.type    : list[eColumnType] = iColumnType
     self.position: dict[str, int]    = self.__setColumnsName(iColumnName)
+
+  def updateColumnsPosition(self):
+    self.position = self.__setColumnsName(self.name)
 
   def __getitem__(self, iColumnName) -> int:
     return self.position[iColumnName]
@@ -62,7 +66,7 @@ class ColumnInfo:
       self.name.remove(iColumnName)
       self.type.pop(iColumnIndex)
       del self.position[iColumnName]
-      for i in range(iColumnIndex, len(self.name)):
+      for i in range(iColumnIndex, len(self.position)):
         self.position[self.name[i]] -= 1
       return iColumnIndex
     else:
@@ -294,21 +298,41 @@ class Table:
     aRows           = [i for i in self.rows if i[self.columnsInfo[iColumnKey]] not in iRowsKey]
     return Table(self.name, self.columnsInfo, aRows)
 
-
-  def expandTable(self, aTableName, aTable, aIdColumn, aTablePrefix):
-    aNewColumnsName =  [aTablePrefix + '__' + i for i in aTable.columnsInfo.name]
-    aColumnsName = self.columnsInfo.name + aNewColumnsName
-    aColumnsType = self.columnsInfo.type + aTable.columnsInfo.type
-    aColumnsInfo = ColumnInfo(aColumnsName, aColumnsType)
-    aNewTable = Table(aTableName, aColumnsInfo, [])
+  def expand(self, aTable, aIdColumn, aTablePrefix, iRemoveColumn=True):
+    aNewColumnsName =  [aTablePrefix + i for i in aTable.columnsInfo.name]
+    self.columnsInfo.name += aNewColumnsName
+    self.columnsInfo.type += aTable.columnsInfo.type
+    self.columnsInfo.updateColumnsPosition()
     #print(aNewTable)
     for row in self:
-      aRow = row.data.copy()
       aFkId = row.get(aIdColumn)
-      aRow +=  aTable.getRow(aTable.getRowIndex(aFkId)).data
-      aNewTable.rows.append(aRow)
-    aNewTable.removeColumn(aIdColumn)
-    return aNewTable
+      row.data +=  aTable.getRow(aTable.getRowIndex(aFkId)).data
+    if iRemoveColumn:
+      self.removeColumn(aIdColumn)
+
+  def expandAll(self, iAllTable:dict):
+    aColRemoved = []
+    for iColName in self.getColumnsName():
+      aMatch = re.search('id_[a-z]+', iColName)
+      if aMatch:
+        aExtTableName = iColName[3:]
+        aColRemoved += [iColName]
+        self.expand(iAllTable[aExtTableName], iColName, self.shortName(aExtTableName)+'__' , False)
+    for iColName in aColRemoved:
+      self.removeColumn(iColName)
+
+
+  def shortName(self, iName:str):
+    aSplit = iName.split('_')
+    if len(aSplit) == 1:
+      return iName
+    aShortName = ""
+    for i in aSplit:
+      if i:
+        aShortName += i[0]
+    return aShortName
+
+
     
 
 

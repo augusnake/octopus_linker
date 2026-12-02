@@ -22,6 +22,14 @@ def checkItemConfig(iConfig, iSectionName, iItemName):
     return [[Log.level.ERROR, "[Config] Missing section '%s', item '%s'" % (iSectionName, iItemName)]]
   return []
 
+def checkPostgres(iConfig, iSectionName, iValidConfig):
+  iValidConfig += checkSectionConfig(iConfig, iSectionName)
+  iValidConfig += checkItemConfig(iConfig, iSectionName, "database")
+  iValidConfig += checkItemConfig(iConfig, iSectionName, "user")
+  iValidConfig += checkItemConfig(iConfig, iSectionName, "password")
+  iValidConfig += checkItemConfig(iConfig, iSectionName, "host")
+  iValidConfig += checkItemConfig(iConfig, iSectionName, "port")
+
 def check(iConfig):
   aValidConfig = []
   aSectionName = "default"
@@ -29,19 +37,14 @@ def check(iConfig):
   aValidConfig += checkItemConfig(iConfig,aSectionName, "sleep_time_second")
   aValidConfig += checkItemConfig(iConfig,aSectionName, "log_directory")
 
-  aSectionName = "influx"
-  aValidConfig += checkSectionConfig(iConfig,aSectionName)
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "url")
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "token")
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "org")
+  #aSectionName = "influx"
+  #aValidConfig += checkSectionConfig(iConfig,aSectionName)
+  #aValidConfig += checkItemConfig(iConfig, aSectionName, "url")
+  #aValidConfig += checkItemConfig(iConfig, aSectionName, "token")
+  #aValidConfig += checkItemConfig(iConfig, aSectionName, "org")
 
-  aSectionName = "postgre"
-  aValidConfig += checkSectionConfig(iConfig, aSectionName)
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "database")
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "user")
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "password")
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "host")
-  aValidConfig += checkItemConfig(iConfig, aSectionName, "port")
+  checkPostgres(iConfig, 'postgres_db', aValidConfig)
+  checkPostgres(iConfig, 'postgres_wh', aValidConfig)
   return aValidConfig
 
 def fromEnv(iConfig):
