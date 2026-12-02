@@ -75,7 +75,6 @@ def updateCutterAutomaton(iDB: PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iA
   aInputAutomaton = iDB.fetchAll('input_automaton', "WHERE timestamp > '%s' ORDER BY timestamp DESC" % (aDateTime.isoformat()))
   if len(aInputAutomaton) == 0 or aInputAutomaton.findHighest('timestamp') < aInputCutter.findHighest('timestamp'):
     return
-  #print("Cutter_automaton :", len(aCutterAutomaton))
   aInputCutter.expandAll(iAllPostgreTable) 
   applyCalibration(aInputCutter, 'min_d', 'pc__calibration')
   aInputCutter.prefixColumns('ic__', False)

@@ -57,8 +57,8 @@ class PostgreDB:
         self.connector.commit()
       self.processTime += time.time() - aTimerStart
     except psycopg2.Error as err:
-      #if aCommitNeeded:
-      self.connector.rollback()
+      if aCommitNeeded:
+        self.connector.rollback()
       GLOBAL.log(Log.level.ERROR, "Query failed to POSTGRES-DB database "+ self.database)
       GLOBAL.log(Log.level.INFO , "   | > Input : \'" + iQuery    + "\'")
       GLOBAL.log(Log.level.INFO , "   +-> Error : \'" + str(err.pgerror.split("\n")[0]) + "\'")
@@ -76,9 +76,6 @@ class PostgreDB:
     self.processTime += time.time() - aTimerStart
     aColumnInfo = self.computeColumnsInfo(self.cursor.description)
     return HandlerSQL.Table(iTableName, aColumnInfo, self.flatten(aRes))
-
-
-    return aRes
       
 
 
@@ -113,11 +110,6 @@ class PostgreDB:
   def fetchAllUpdate(self, iTable, iTimestamp):
     return self.fetchAll(iTable, "SELECT * FROM %s WHERE date_creation > '%s'" % (iTable, iTimestamp), True)
 
-
-#  def fetchAllWhere(self, iTable, iCondition):
-#    aRequest = "SELECT * FROM %s WHERE %s" % (iTable, iCondition)
-#    #print(aRequest)
-#    return self.fetchAll(iTable, aRequest)
   def fetchOne(self, iTableName, iQuery, iDefault):
     aMax = self.__fetchAll(iTableName, iQuery)
     if aMax == HandlerSQL.TableError:
@@ -169,8 +161,3 @@ class PostgreDB:
       self.insertRow(aRow, False)
     self.connector.commit()
 
-  #def insert(self, *args):
-  #  print("plap:", args)
-  #  aArgCount = [1,3,4]
-  #  if len(args) not in aArgCount:
-  #    raise TypeError(f"PostgreDB.insert() takes 2 or 5 positional arguments but {len(args)} were given")

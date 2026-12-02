@@ -37,12 +37,6 @@ def check(iConfig):
   aValidConfig += checkItemConfig(iConfig,aSectionName, "sleep_time_second")
   aValidConfig += checkItemConfig(iConfig,aSectionName, "log_directory")
 
-  #aSectionName = "influx"
-  #aValidConfig += checkSectionConfig(iConfig,aSectionName)
-  #aValidConfig += checkItemConfig(iConfig, aSectionName, "url")
-  #aValidConfig += checkItemConfig(iConfig, aSectionName, "token")
-  #aValidConfig += checkItemConfig(iConfig, aSectionName, "org")
-
   checkPostgres(iConfig, 'postgres_db', aValidConfig)
   checkPostgres(iConfig, 'postgres_wh', aValidConfig)
   return aValidConfig
