@@ -1,49 +1,51 @@
 
-from email.headerregistry import Address
 import time
-from typing import overload
-
 import psycopg2
 import random
 import string
-import array
-import pandas
-#import pandas
 
 
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
-from itertools import chain
-import pyarrow
-
-import HandlerSQL
-import GLOBAL
 import Log
+import GLOBAL
+import HandlerSQL
 
 
 class PostgreDB:
 
   def __init__(self, iSection):
     self.database       = GLOBAL.config[iSection]['database']
-    aUser               = GLOBAL.config[iSection]['user']
-    aHost               = GLOBAL.config[iSection]['host']
-    aPort               = int(GLOBAL.config[iSection]['port'])
-    aPassword           = GLOBAL.config[iSection]['password']
-    self.connector      = psycopg2.connect(database = self.database, user = aUser, host= aHost,password = aPassword, port = aPort)
-    self.cursor         = self.connector.cursor()
+    self.user           = GLOBAL.config[iSection]['user']
+    self.host           = GLOBAL.config[iSection]['host']
+    self.port           = int(GLOBAL.config[iSection]['port'])
+    self.password       = GLOBAL.config[iSection]['password']
     self.writeCount     = 0
     self.readCount      = 0
-    self.processTime    = 0
+    self.processTime    = 0.0
+    self.connectionTime = 0.0
     self.dryRun         = False
 
   def getAvgProcessTime(self) -> int:
     aCount = self.readCount + self.writeCount
     return int(self.processTime*1000 / aCount) if aCount > 0 else 0 
-    
+
+  def connect(self):
+    aChronoBegin = time.time()
+    self.connector = psycopg2.connect(database=self.database, user=self.user, host=self.host,password=self.password, port=self.port)
+    self.cursor    = self.connector.cursor()
+    self.connectionTime += time.time() - aChronoBegin
+
+  def resetStat(self):
+    self.writeCount     = 0
+    self.readCount      = 0
+    self.processTime    = 0.0
+    self.connectionTime = 0.0
+
 
   def close(self):
+    aChronoBegin = time.time()
     self.cursor.close()
     self.connector.close()
+    self.connectionTime += time.time() - aChronoBegin
 
   def randString(self, aLength):
     return ''.join(random.choices(string.ascii_letters + string.digits, k=aLength))

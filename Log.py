@@ -1,12 +1,9 @@
 
 
-import os, time
-import tempfile
+
+from enum     import Enum
 from datetime import datetime
 
-from enum import Enum
-
-import prettytable 
 
 class level(Enum):
   INFO     = 0

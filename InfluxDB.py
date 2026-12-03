@@ -1,18 +1,13 @@
-import os, time
-from influxdb_client_3 import InfluxDBClient3, WritePrecision, InfluxDBError
-from datetime import datetime
-from time import mktime
 
-from datetime import datetime, timezone
-#from influxdb_client import InfluxDBClient, Point, WritePrecision
-#from influxdb_client.client.write_api import SYNCHRONOUS, ASYNCHRONOUS
-import pandas
+import time
 import pyarrow
-import HandlerSQL
-from enum import Enum
+
+from enum              import Enum
+from influxdb_client_3 import InfluxDBClient3, WritePrecision, InfluxDBError
 
 import Log
 import GLOBAL
+import HandlerSQL
 
 class InfluxDB:
   def __getClient(self):

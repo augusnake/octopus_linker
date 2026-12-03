@@ -1,22 +1,19 @@
 
 
 
+import os
 import sys
-import re
-import os, time
+import time
 import unittest
-from dateutil.relativedelta import relativedelta
-
-
-import HandlerSQL
-import InfluxDB, PostgreDB
-from time import sleep
 import datetime
 import calibration
-import random
+
+from dateutil.relativedelta import relativedelta
 
 import Log
 import GLOBAL
+import PostgreDB
+import HandlerSQL
 
 
 
@@ -123,36 +120,39 @@ def updateDB(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iIterationCoun
   updateCutterAutomaton(iDB, iWH, aAllPostgreTable)
   
 
-def writeStats(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iProcessTime):
+def writeStats(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iProcessTime, iIterationCount):
+
+  if (iIterationCount % int(GLOBAL.config['default']['iteration_count_before_stat'])) != 0:
+    return False
+
   def f(iVal): # Align dots in float when select
     aRes = "%.3f" % iVal
     if aRes[-1] == '0':
       aRes = aRes[:-1] + '1'
     return aRes
-  
+
+  aConnectionTime = iDB.connectionTime + iWH.connectionTime
+  iWH.connect()
   iWH.insert('stat', 
                  ['db_read', 'db_write', 'db_process_time_ms', 
                   'wh_read', 'wh_write', 'wh_process_time_ms', 
-                  'process_time_ms'],
+                  'connection_time_ms', 'process_time_ms', 'iteration'],
                   [str(iDB.readCount), str(iDB.writeCount), f(iDB.processTime*1000), 
                    str(iWH.readCount), str(iWH.writeCount), f(iWH.processTime*1000), 
-                   f(iProcessTime*1000)])
+                   f(aConnectionTime*1000), f(iProcessTime*1000), str(iIterationCount)])
+  iWH.close()
+
+  iDB.resetStat()
+  iWH.resetStat()
+  return True
 
 
-def loop(iIterationCount):
-  
-  aDB = PostgreDB.PostgreDB('postgres_db')
-  aWH = PostgreDB.PostgreDB('postgres_wh')
-
-  aChronoBegin = time.time()
-  updateDB(aDB, aWH, iIterationCount)
-  aChronoDiff = time.time() - aChronoBegin
-
-  print("Chrono diff:", aChronoDiff)
-  writeStats(aDB, aWH, aChronoDiff)
-
-  aDB.close()
-  aWH.close()
+def loop(iDB : PostgreDB.PostgreDB, iWH: PostgreDB.PostgreDB, iIterationCount):
+  iDB.connect()
+  iWH.connect()
+  updateDB(iDB, iWH, iIterationCount)
+  iDB.close()
+  iWH.close()
 
 
 if __name__ == '__main__':
@@ -185,19 +185,27 @@ if __name__ == '__main__':
         raise SystemExit(1)
     GLOBAL.log(Log.level.INFO, "Unit test passed successfully")
 
-  
+  aDB = PostgreDB.PostgreDB('postgres_db')
+  aWH = PostgreDB.PostgreDB('postgres_wh')
 
   aTimestamp = datetime.datetime.now()
   aIterationCount:int = 0
+  aDuration:float = 0.0
   while not GLOBAL.config.getboolean('default','close_asap'):
-    loop(aIterationCount)
+    
+    aChronoBegin = time.time()
+    loop(aDB, aWH, aIterationCount)
+    aDuration += time.time() - aChronoBegin
+    if writeStats(aDB, aWH, aDuration, aIterationCount):
+      aDuration = 0.0
+
 
     aIterationCount+=1
     aTimestamp += datetime.timedelta(0, int(GLOBAL.config['default']['sleep_time_second']))
     aTtNow = datetime.datetime.now()
     if(aTtNow < aTimestamp):
       aSleepTime = (aTimestamp - aTtNow)
-      sleep(aSleepTime.seconds + aSleepTime.microseconds/1000000)
+      time.sleep(aSleepTime.seconds + aSleepTime.microseconds/1000000)
 
     if not GLOBAL.initConfig(sys.argv[1]):
       GLOBAL.log(Log.level.INFO, "Failed to re-initialize GLOBAL : config")

@@ -36,6 +36,7 @@ def check(iConfig):
   aValidConfig += checkSectionConfig(iConfig, aSectionName)
   aValidConfig += checkItemConfig(iConfig,aSectionName, "sleep_time_second")
   aValidConfig += checkItemConfig(iConfig,aSectionName, "log_directory")
+  aValidConfig += checkItemConfig(iConfig,aSectionName, "iteration_count_before_stat")
 
   checkPostgres(iConfig, 'postgres_db', aValidConfig)
   checkPostgres(iConfig, 'postgres_wh', aValidConfig)
